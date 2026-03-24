@@ -1,0 +1,9 @@
+// WopcPathfinding — Phase 7 research hook
+// Intercept CAiNavigatorImpl::SetGoal to count pathfinding requests.
+
+// Hook the start of SetGoal (0x5A5860)
+0x5A5860:
+    inc dword ptr [@g_setGoalCallsThisTick]
+    inc dword ptr [@g_totalPathRequests]
+    push ebp
+    mov ebp, esp
