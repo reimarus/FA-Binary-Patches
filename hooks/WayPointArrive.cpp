@@ -46,7 +46,21 @@ asm(
   "cmp esi, ebx;"
   "je RETURN1;"
   //------------------------
+  // WOPC: Load blocked ticks and apply configurable cap
   "mov eax,dword ptr [esi+0xE4];"
+
+  // WOPC: If g_maxBlockedTicks > 0, clamp the countdown
+  "mov ecx,dword ptr [@g_maxBlockedTicks];"
+  "test ecx,ecx;"
+  "jz WOPC_NO_CLAMP;"
+  // If current ticks > max cap, force it down to max cap
+  "cmp eax,ecx;"
+  "jle WOPC_NO_CLAMP;"
+  "mov eax,ecx;"
+  "mov dword ptr [esi+0xE4],eax;"
+  "inc dword ptr [@g_blockedRepathCount];"
+  "WOPC_NO_CLAMP:;"
+
   "cmp eax,0x1;"
   "jle L0xABEL_0x598F09;"
   "add eax,0xFFFFFFFF;"
@@ -59,7 +73,17 @@ asm(
   "je L0xABEL_0x598F46;"
   "cmp dword ptr [esi+0x98],0x7;"
   "jne L0xABEL_0x598F46;"
+
+  // WOPC: When reloading blocked timer, apply cap to the reload value too
   "mov eax,dword ptr [esi+0xE0];"
+  "mov ecx,dword ptr [@g_maxBlockedTicks];"
+  "test ecx,ecx;"
+  "jz WOPC_NO_RELOAD_CLAMP;"
+  "cmp eax,ecx;"
+  "jle WOPC_NO_RELOAD_CLAMP;"
+  "mov eax,ecx;"
+  "WOPC_NO_RELOAD_CLAMP:;"
+
   "mov dword ptr [esi+0xE4],eax;"
   "mov byte ptr [esi+0x141],0x1;"
   "mov ecx,dword ptr [edi+0x44];"
