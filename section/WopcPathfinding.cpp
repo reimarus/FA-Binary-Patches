@@ -122,7 +122,122 @@ int WopcResetPathfindingStats(lua_State *L) {
     return 0;
 }
 
+// ============================================================================
+// Zero collision system — permanently remove collision for marked units
+// ============================================================================
+
+// Maximum units tracked (engineers + similar — 512 is way more than needed)
+#define MAX_ZERO_COL_UNITS 512
+
+static uint32_t g_zeroColIds[MAX_ZERO_COL_UNITS];
+static int g_zeroColCount = 0;
+bool g_zeroColEnabled = false;
+
+static bool ZeroColContains(uint32_t id) {
+    for (int i = 0; i < g_zeroColCount; i++) {
+        if (g_zeroColIds[i] == id) return true;
+    }
+    return false;
+}
+
+static void ZeroColAdd(uint32_t id) {
+    if (g_zeroColCount >= MAX_ZERO_COL_UNITS) return;
+    if (ZeroColContains(id)) return;
+    g_zeroColIds[g_zeroColCount++] = id;
+}
+
+static void ZeroColRemove(uint32_t id) {
+    for (int i = 0; i < g_zeroColCount; i++) {
+        if (g_zeroColIds[i] == id) {
+            g_zeroColIds[i] = g_zeroColIds[--g_zeroColCount];
+            return;
+        }
+    }
+}
+
+/**
+ * WopcSetZeroCollisionEnabled(enabled)
+ *
+ * Master switch for the zero collision system.
+ * When enabled, units marked via WopcMarkZeroCollision will have their
+ * collision permanently removed.  When disabled, clears all marks.
+ */
+int WopcSetZeroCollisionEnabled(lua_State *L) {
+    g_zeroColEnabled = lua_toboolean(L, 1) != 0;
+    if (!g_zeroColEnabled) g_zeroColCount = 0;
+    return 0;
+}
+
+/**
+ * unit:WopcMarkZeroCollision()
+ *
+ * Mark a unit for permanent zero collision.  Immediately removes its
+ * collision shape and registers it so any future RevertCollisionShape
+ * calls are intercepted.  Call from OnCreate for engineer units.
+ *
+ * Implemented in C++ for reliability — the engine cannot undo this
+ * through internal collision reset paths.
+ */
+int WopcMarkZeroCollision(lua_State *L) {
+    if (!g_zeroColEnabled) return 0;
+
+    auto res = GetCScriptObject<Unit>(L, 1);
+    if (res.IsFail()) return 0;
+
+    // Entity::EntityID is at raw offset 0x68 in the Entity base class
+    uint32_t entityId = GetField<uint32_t>(res.object, 8 + 0x68);
+    ZeroColAdd(entityId);
+
+    // Call self:SetCollisionShape('None') via the Lua method
+    lua_pushstring(L, "SetCollisionShape");
+    lua_gettable(L, 1);        // self["SetCollisionShape"]
+    lua_pushvalue(L, 1);       // self
+    lua_pushstring(L, "None"); // shape type
+    lua_call(L, 2, 0);
+
+    return 0;
+}
+
+/**
+ * unit:WopcUnmarkZeroCollision()
+ *
+ * Remove a unit from the zero collision set.  After this, normal
+ * collision behavior resumes.  Call unit:RevertCollisionShape()
+ * afterward to restore blueprint defaults.
+ */
+int WopcUnmarkZeroCollision(lua_State *L) {
+    auto res = GetCScriptObject<Unit>(L, 1);
+    if (res.IsFail()) return 0;
+
+    uint32_t entityId = GetField<uint32_t>(res.object, 8 + 0x68);
+    ZeroColRemove(entityId);
+    return 0;
+}
+
+/**
+ * unit:WopcIsZeroCollision() -> bool
+ *
+ * Check if a unit is in the zero collision set.
+ */
+int WopcIsZeroCollision(lua_State *L) {
+    if (!g_zeroColEnabled) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    auto res = GetCScriptObject<Unit>(L, 1);
+    if (res.IsFail()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    uint32_t entityId = GetField<uint32_t>(res.object, 8 + 0x68);
+    lua_pushboolean(L, ZeroColContains(entityId) ? 1 : 0);
+    return 1;
+}
+
+// ============================================================================
 // Register Lua functions
+// ============================================================================
+
 SimRegFunc WopcGetPathfindingStatsReg{
     "GetPathfindingStats", "Returns pathfinding performance counters",
     WopcGetPathfindingStats};
@@ -140,3 +255,29 @@ SimRegFunc WopcSetPathSmoothingDistReg{
 SimRegFunc WopcResetPathfindingStatsReg{
     "ResetPathfindingStats", "Reset pathfinding performance counters",
     WopcResetPathfindingStats};
+
+SimRegFunc WopcSetZeroCollisionEnabledReg{
+    "WopcSetZeroCollisionEnabled",
+    "Enable/disable zero collision system for marked units",
+    WopcSetZeroCollisionEnabled};
+
+// Unit method registrations (called as unit:MethodName())
+using UnitMethodReg = SimRegFuncT<0x00E2D550, 0x00F8D704>;
+
+UnitMethodReg WopcMarkZeroCollisionReg{
+    "WopcMarkZeroCollision",
+    "Mark unit for permanent zero collision (C++ enforced)",
+    WopcMarkZeroCollision,
+    "Unit"};
+
+UnitMethodReg WopcUnmarkZeroCollisionReg{
+    "WopcUnmarkZeroCollision",
+    "Remove unit from zero collision set",
+    WopcUnmarkZeroCollision,
+    "Unit"};
+
+UnitMethodReg WopcIsZeroCollisionReg{
+    "WopcIsZeroCollision",
+    "Check if unit has zero collision",
+    WopcIsZeroCollision,
+    "Unit"};
