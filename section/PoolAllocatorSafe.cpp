@@ -113,14 +113,30 @@ static inline void pool_lock_release()
 }
 
 // =====================================================================
-// Engine slow-path helpers (called by alloc when current pool is empty).
+// Engine slow-path: pool_get_from_cache (0x00958660).
 // =====================================================================
-// These are functions in the engine that we DON'T replace -- the
-// pool-creation/cache logic is unchanged.  We just need their
-// addresses to call them.  Defined as inline thunks so the linker
-// resolves the call to the original engine address.
+// This engine function reads pool_id from EAX (fastcall-style), not
+// from the stack.  We wrap it in an ASM thunk that loads pool_id into
+// EAX before the engine-internal call.  The naive __cdecl declaration
+// would push pool_id on the stack which 0x00958660 ignores, leading
+// to garbage and a hang at the slow path.
 
-extern "C" Pool* engine_pool_get_from_cache(int pool_id) asm("0x00958660");
+extern "C" void* engine_pool_get_from_cache(int pool_id);
+asm(
+    ".globl _engine_pool_get_from_cache;"
+    "_engine_pool_get_from_cache:;"
+    "mov eax, [esp + 4];"   // load pool_id (arg0) into EAX
+    "push ebx;"             // preserve callee-saved registers the
+    "push ebp;"             // engine fn might touch but we should restore
+    "push esi;"
+    "push edi;"
+    "call 0x00958660;"      // direct absolute call to engine fn
+    "pop edi;"
+    "pop esi;"
+    "pop ebp;"
+    "pop ebx;"
+    "ret;"
+);
 
 // =====================================================================
 // _bulk_alloc_chunks REPLACEMENT (C++ implementation)
@@ -153,10 +169,10 @@ extern "C" void __cdecl bulk_alloc_chunks_impl(
         if (!pool)
         {
             // Slow path: get a fresh pool from the engine's cache.
-            // FIXME: 0x00958660 reads pool_id from EAX (fastcall-style),
-            // not from the stack.  This __cdecl call will pass the wrong
-            // arg.  Likely need an ASM wrapper.  See pilot doc.
-            pool = engine_pool_get_from_cache(pool_id);
+            // engine_pool_get_from_cache wraps the engine's 0x00958660
+            // (which reads pool_id from EAX, not the stack) in a
+            // calling-convention adapter -- see asm() block above.
+            pool = (Pool*)engine_pool_get_from_cache(pool_id);
             if (!pool) break;
             current_pool_table[pool_id] = pool;
         }
