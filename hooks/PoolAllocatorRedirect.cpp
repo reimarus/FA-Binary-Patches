@@ -26,23 +26,22 @@
 // Status: NOT YET BUILD-TESTED.  Static analysis only.  See
 // docs/pilot-pool-allocator.md for the verification plan.
 
+// Section naming: hooks must use h0/h1/h2... per the FAF patcher's
+// linker script generator.  Each numbered section gets one engine-address
+// binding via .set h<N>, 0xADDR.  Arbitrary names like "h_pool_*" do
+// NOT get linker-script entries and the resulting .o file is silently
+// discarded by the linker.
+
 asm(
-    // ----- _bulk_alloc_chunks redirect -----
-    // Original at 0x009587E0 starts with:
-    //   51 8B 44 24 08      push ecx; mov eax, [esp+8]    (5 bytes)
-    // We overwrite all 5 bytes with:
-    //   E9 xx xx xx xx      jmp BulkAllocChunksReplacement
-    ".section h_pool_alloc_redirect;"
-    ".set h_pool_alloc_redirect, 0x009587E0;"
+    // ----- h0: _bulk_alloc_chunks redirect at 0x009587E0 -----
+    // Original starts with: 51 8B 44 24 08 (push ecx; mov eax,[esp+8])
+    // Overwrite 5 bytes with: E9 xx xx xx xx (jmp rel32)
+    ".section h0; .set h0, 0x009587E0;"
     "JMP BulkAllocChunksReplacement;"
 
-    // ----- _bulk_free_chunks redirect -----
-    // Original at 0x00958200 starts with:
-    //   8B 0D C4 ED F8 00   mov ecx, [0xF8EDC4]           (6 bytes)
-    // We overwrite the first 5 bytes; the trailing 0x00 byte of the
-    // original instruction becomes a stray byte but is unreachable
-    // because our JMP transfers control before it executes.
-    ".section h_pool_free_redirect;"
-    ".set h_pool_free_redirect, 0x00958200;"
+    // ----- h1: _bulk_free_chunks redirect at 0x00958200 -----
+    // Original starts with: 8B 0D C4 ED F8 00 (mov ecx, [0xF8EDC4])
+    // Overwrite first 5 bytes; trailing 0x00 of original is unreachable.
+    ".section h1; .set h1, 0x00958200;"
     "JMP BulkFreeChunksReplacement;"
 );

@@ -1,3 +1,8 @@
+// Pull in the QU() macro + generated address #defines for our globals.
+// (Generated hook .cpp files get this include automatically; hand-written
+// .cpp hooks like this one need it explicitly.)
+#include "../define.h"
+
 asm(
   ".section h0; .set h0,0x598E80;"
   "push ebp;"
@@ -50,7 +55,7 @@ asm(
   "mov eax,dword ptr [esi+0xE4];"
 
   // WOPC: If g_maxBlockedTicks > 0, clamp the countdown
-  "mov ecx,dword ptr [@g_maxBlockedTicks];"
+  "mov ecx,dword ptr ["QU(g_maxBlockedTicks)"];"
   "test ecx,ecx;"
   "jz WOPC_NO_CLAMP;"
   // If current ticks > max cap, force it down to max cap
@@ -58,7 +63,7 @@ asm(
   "jle WOPC_NO_CLAMP;"
   "mov eax,ecx;"
   "mov dword ptr [esi+0xE4],eax;"
-  "inc dword ptr [@g_blockedRepathCount];"
+  "inc dword ptr ["QU(g_blockedRepathCount)"];"
   "WOPC_NO_CLAMP:;"
 
   "cmp eax,0x1;"
@@ -76,7 +81,7 @@ asm(
 
   // WOPC: When reloading blocked timer, apply cap to the reload value too
   "mov eax,dword ptr [esi+0xE0];"
-  "mov ecx,dword ptr [@g_maxBlockedTicks];"
+  "mov ecx,dword ptr ["QU(g_maxBlockedTicks)"];"
   "test ecx,ecx;"
   "jz WOPC_NO_RELOAD_CLAMP;"
   "cmp eax,ecx;"
